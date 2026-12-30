@@ -1,0 +1,155 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>AI-Shield · 公网防护看板</title>
+<style>
+:root{--bg:#f6f8fb;--card:#fff;--line:#e3e8f0;--text:#1f2937;--muted:#6b7280;--blue:#2563eb;--red:#dc2626;--amber:#d97706;--green:#059669}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--text);font:14px/1.6 -apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif}
+.wrap{max-width:1280px;margin:0 auto;padding:24px}
+header{display:flex;align-items:center;justify-content:space-between;gap:16px;margin-bottom:20px;flex-wrap:wrap}
+h1{font-size:20px;margin:0;font-weight:650;letter-spacing:-.01em}
+h1 span{color:var(--blue)}
+.sub{color:var(--muted);font-size:12px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:16px 18px;margin-bottom:16px}
+.grid{display:grid;grid-template-columns:repeat(4,1fr);gap:14px;margin-bottom:16px}
+.kpi{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:16px 18px}
+.kpi .lbl{font-size:12px;color:var(--muted)}
+.kpi .num{font-size:28px;font-weight:700;margin-top:4px;font-variant-numeric:tabular-nums}
+.kpi.red .num{color:var(--red)} .kpi.amber .num{color:var(--amber)} .kpi.green .num{color:var(--green)}
+h2{font-size:14px;margin:0 0 12px;font-weight:650}
+.cols{display:grid;grid-template-columns:1fr 1fr;gap:16px}
+.cols3{display:grid;grid-template-columns:1.2fr 1fr 1fr;gap:16px}
+table{width:100%;border-collapse:collapse;font-size:13px}
+th,td{text-align:left;padding:7px 8px;border-bottom:1px solid #eef1f6}
+th{color:var(--muted);font-weight:600;font-size:12px}
+td.num,th.num{text-align:right;font-variant-numeric:tabular-nums}
+code{font:12px ui-monospace,Consolas,monospace;background:#f1f5f9;padding:1px 5px;border-radius:4px}
+.tag{display:inline-block;padding:1px 7px;border-radius:99px;font-size:11px;font-weight:600}
+.tag.block{background:#fee2e2;color:#b91c1c} .tag.alert{background:#fef3c7;color:#b45309}
+.tag.canary{background:#ede9fe;color:#6d28d9} .tag.ban{background:#e0e7ff;color:#3730a3}
+.bar{height:6px;background:#e5eaf3;border-radius:99px;overflow:hidden;margin-top:5px}
+.bar i{display:block;height:100%;background:var(--blue);border-radius:99px}
+.row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+input,button{font:inherit;border:1px solid #d1d9e6;border-radius:7px;padding:6px 10px;background:#fff;color:var(--text)}
+input:focus{outline:2px solid #bfdbfe;border-color:var(--blue)}
+button{cursor:pointer;background:var(--blue);color:#fff;border-color:var(--blue)}
+button.ghost{background:#fff;color:var(--text);border-color:#d1d9e6}
+button.sm{padding:3px 9px;font-size:12px}
+button.danger{background:#fff;color:var(--red);border-color:#fecaca}
+.scroll{max-height:340px;overflow:auto}
+.muted{color:var(--muted);font-size:12px}
+#gate{max-width:440px;margin:80px auto;text-align:center}
+#gate input{width:100%;margin:12px 0;text-align:center;font-family:ui-monospace,monospace}
+.err{color:var(--red);font-size:12px;min-height:18px}
+.rulerow{display:flex;align-items:center;justify-content:space-between;padding:6px 0;border-bottom:1px solid #eef1f6;font-size:13px}
+.rulerow label{display:flex;align-items:center;gap:8px;cursor:pointer}
+@media(max-width:900px){.grid,.cols,.cols3{grid-template-columns:1fr}}
+</style>
+</head>
+<body>
+<div id="gate" class="card">
+  <h1><span>AI-Shield</span> 防护看板</h1>
+  <p class="muted">本页仅监听本机回环地址。请输入网关启动时生成的看板令牌。</p>
+  <input id="tok" type="password" placeholder="看板令牌">
+  <div class="err" id="err"></div>
+  <button onclick="saveToken()">进入看板</button>
+</div>
+<div class="wrap" id="app" hidden>
+  <header>
+    <div><h1><span>AI-Shield</span> · 公网 Web 防护看板</h1>
+    <div class="sub" id="meta">纯本地规则引擎 · 不执行任何反制代码 · 自动刷新</div></div>
+    <div class="row">
+      <span class="muted" id="clock"></span>
+      <button class="ghost" onclick="refresh()">立即刷新</button>
+      <button class="ghost" onclick="localStorage.removeItem('shield_token');location.reload()">退出</button>
+    </div>
+  </header>
+  <div class="grid">
+    <div class="kpi"><div class="lbl">总请求</div><div class="num" id="k-req">0</div></div>
+    <div class="kpi red"><div class="lbl">已拦截</div><div class="num" id="k-block">0</div></div>
+    <div class="kpi amber"><div class="lbl">已封禁 IP</div><div class="num" id="k-ban">0</div></div>
+    <div class="kpi green"><div class="lbl">诱饵命中</div><div class="num" id="k-canary">0</div></div>
+  </div>
+  <div class="cols3">
+    <div class="card"><h2>命中规则 TOP</h2><div id="rules" class="scroll"></div></div>
+    <div class="card"><h2>来源 IP TOP</h2><div id="ips" class="scroll"></div></div>
+    <div class="card"><h2>实时事件</h2><div id="events" class="scroll"></div></div>
+  </div>
+  <div class="cols">
+    <div class="card">
+      <h2>封禁列表</h2>
+      <div class="row" style="margin-bottom:10px">
+        <input id="banip" placeholder="手动封禁 IP，如 203.0.113.7" style="flex:1">
+        <button onclick="doBan()">封禁</button>
+      </div>
+      <div id="bans" class="scroll"></div>
+    </div>
+    <div class="card">
+      <h2>阈值与规则开关</h2>
+      <div class="row" style="margin-bottom:10px">
+        <label class="muted">阻断分 <input id="c-block" type="number" style="width:70px"></label>
+        <label class="muted">告警分 <input id="c-deny" type="number" style="width:70px"></label>
+        <label class="muted">自动封禁分 <input id="c-banscore" type="number" style="width:70px"></label>
+        <button onclick="saveCfg()">保存</button>
+      </div>
+      <div id="rulelist" class="scroll"></div>
+    </div>
+  </div>
+  <p class="muted">日志位于 <code>logs/requests.jsonl</code> · <code>logs/alerts.jsonl</code> · <code>logs/bans.jsonl</code>；nginx 封禁清单 <code>logs/deny.conf</code>（需手工 include 后 reload nginx 才在 nginx 层生效，网关自身已即时生效）。</p>
+</div>
+<script>
+const $ = id => document.getElementById(id);
+const TOKEN = () => localStorage.getItem('shield_token') || '';
+let cfgCache = null;
+function esc(s){return String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}
+function api(p, opt={}){
+  return fetch('/__shield/api/'+p, {headers:Object.assign({'X-Shield-Token':TOKEN()},opt.headers||{}),...opt})
+    .then(r=>r.json().then(j=>{if(!r.ok)throw new Error(j.error||r.status);return j}));
+}
+function saveToken(){
+  const t=$('tok').value.trim(); if(!t){$('err').textContent='请输入令牌';return}
+  localStorage.setItem('shield_token',t);
+  api('stats').then(()=>{location.reload()}).catch(e=>{$('err').textContent=e.message;localStorage.removeItem('shield_token')});
+}
+if(TOKEN()){ api('stats').then(()=>{ $('gate').hidden=true; $('app').hidden=false; refresh(); setInterval(refresh,3000); })
+  .catch(()=>{ $('gate').hidden=false; $('app').hidden=true; }); }
+function refresh(){
+  api('stats').then(d=>{
+    const s=d.stats;
+    $('k-req').textContent=s.requests; $('k-block').textContent=s.blocked;
+    $('k-ban').textContent=d.bans.length; $('k-canary').textContent=s.canary;
+    $('meta').textContent='纯本地规则引擎 · 运行 ' + Math.floor(d.uptime/60) + ' 分钟 · 转发 ' + s.proxied + ' · 告警 ' + s.alerts;
+    $('clock').textContent=new Date().toLocaleTimeString('zh-CN');
+    const max=Math.max(1,...d.rules.map(x=>x.count));
+    $('rules').innerHTML = d.rules.length ? '<table><tr><th>规则</th><th class="num">命中</th></tr>' +
+      d.rules.map(r=>'<tr><td>'+esc(r.name)+'<div class="bar"><i style="width:'+(100*r.count/max)+'%"></i></div></td><td class="num">'+r.count+'</td></tr>').join('')+'</table>' : '<p class="muted">暂无命中</p>';
+    $('ips').innerHTML = d.ips.length ? '<table><tr><th>IP</th><th class="num">请求</th></tr>' +
+      d.ips.map(x=>'<tr><td><code>'+esc(x.ip)+'</code>'+(x.banned?' <span class="tag ban">已封</span>':'')+'</td><td class="num">'+x.count+'</td></tr>').join('')+'</table>' : '<p class="muted">暂无请求</p>';
+    const tag={block:'拦截',alert:'告警',canary:'诱饵',ban:'封禁'};
+    $('events').innerHTML = d.recent.length ? '<table><tr><th>时间</th><th>类型</th><th>IP / 路径</th><th class="num">分</th></tr>' +
+      d.recent.map(e=>'<tr><td class="muted">'+new Date(e.t).toLocaleTimeString('zh-CN')+'</td><td><span class="tag '+e.type+'">'+(tag[e.type]||e.type)+'</span></td><td><code>'+esc(e.ip)+'</code><br><span class="muted">'+esc((e.path||e.reason||'').slice(0,48))+'</span></td><td class="num">'+(e.score||'')+'</td></tr>').join('')+'</table>' : '<p class="muted">暂无事件</p>';
+    $('bans').innerHTML = d.bans.length ? '<table><tr><th>IP</th><th>原因</th><th>至</th><th></th></tr>' +
+      d.bans.map(b=>'<tr><td><code>'+esc(b.ip)+'</code></td><td class="muted">'+esc(b.reason)+'</td><td class="muted">'+new Date(b.until).toLocaleString('zh-CN')+'</td><td><button class="danger sm" onclick="doUnban(\''+esc(b.ip)+'\')">解封</button></td></tr>').join('')+'</table>' : '<p class="muted">当前无封禁</p>';
+    const c=d.config;
+    if(!cfgCache){ $('c-block').value=c.blockScore; $('c-deny').value=c.denyScore; $('c-banscore').value=c.banScore; }
+    if(!$('rulelist').dataset.loaded){
+      $('rulelist').innerHTML = d.ruleList.map(r=>'<div class="rulerow"><label><input type="checkbox" data-rule="'+r.id+'" '+(r.enabled?'checked':'')+'> '+esc(r.name)+' <span class="muted">+'+r.score+'</span></label><code>'+r.id+'</code></div>').join('');
+      $('rulelist').dataset.loaded='1';
+    }
+    if(!cfgCache) cfgCache=true;
+  }).catch(e=>{ if(/401/.test(e.message)){localStorage.removeItem('shield_token');location.reload()} });
+}
+function doBan(){const ip=$('banip').value.trim();if(!ip)return;api('ban',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({ip})}).then(()=>{$('banip').value='';refresh()})}
+function doUnban(ip){api('unban',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({ip})}).then(refresh)}
+function saveCfg(){
+  const rules={};document.querySelectorAll('[data-rule]').forEach(el=>rules[el.dataset.rule]=el.checked);
+  api('config',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({
+    blockScore:+$('c-block').value,denyScore:+$('c-deny').value,banScore:+$('c-banscore').value,rules
+  })}).then(()=>{cfgCache=false;refresh()});
+}
+</script>
+</body>
+</html>
